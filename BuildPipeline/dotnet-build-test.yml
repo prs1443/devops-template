@@ -27,11 +27,11 @@ steps:
   inputs:
     command: build
     projects: ${{ parameters.solution }}
-    arguments: --configuration ${{ parameters.buildConfiguration }} --verbosity detailed
+    arguments: --configuration ${{ parameters.buildConfiguration }} --no-restore --verbosity minimal
 
 - task: DotNetCoreCLI@2
   displayName: Test Solution
   inputs:
     command: test
     projects: ${{ parameters.solution }}
-    arguments: --configuration ${{ parameters.buildConfiguration }} --no-build --verbosity normal
+    arguments: --configuration ${{ parameters.buildConfiguration }} --no-build --no-restore --verbosity normal
