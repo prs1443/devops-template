@@ -1,0 +1,109 @@
+- stage: Build
+  displayName: 'Build and Push Docker Image'
+  jobs:
+  - job: BuildAndPush
+    displayName: 'Build and Push Container Image'
+    steps:
+    - task: Bash@3
+      displayName: 'Generate Image Tag'
+      inputs:
+        targetType: 'inline'
+        script: |
+          # Read semantic version from VERSION file
+          VERSION=$(cat $(versionFile))
+          echo "Version: $VERSION"
+
+          # Extract Git commit SHA (short)
+          FULL_SHA=$(Build.SourceVersion)
+          SHORT_SHA=${FULL_SHA:0:7}
+
+          # Generate compact timestamp (UTC)
+          TIMESTAMP=$(date -u +"%Y%m%d%H%M%S")
+
+          # Create combined image tag: version-sha-timestamp
+          IMAGE_TAG="$VERSION-$SHORT_SHA-$TIMESTAMP"
+
+          # Set pipeline variables
+          echo "##vso[task.setvariable variable=VERSION]$VERSION"
+          echo "##vso[task.setvariable variable=SHORT_SHA]$SHORT_SHA"
+          echo "##vso[task.setvariable variable=TIMESTAMP]$TIMESTAMP"
+          echo "##vso[task.setvariable variable=IMAGE_TAG]$IMAGE_TAG"
+
+          # Display generated tag
+          echo "Generated Image Tag: $IMAGE_TAG"
+
+    - task: NuGetAuthenticate@1
+      displayName: 'Authenticate to Azure Artifacts'
+      inputs:
+        nuGetServiceConnections: ''
+        forceReinstallCredentialProvider: false
+
+    - task: Bash@3
+      displayName: 'Create authenticated NuGet.config for Docker'
+      inputs:
+        targetType: 'inline'
+        workingDirectory: '$(Build.SourcesDirectory)'
+        script: |
+          # Copy solution-specific NuGet.config from .devops folder
+          cp .devops/BSW.EHR.V2/NuGet.config NuGet.config
+
+          # Add credentials section using xmlstarlet or sed
+          # Insert packageSourceCredentials before </configuration>
+          sed -i '/<\/configuration>/i \
+          <packageSourceCredentials>\
+            <BSWHoneyPot>\
+              <add key="Username" value="docker" />\
+              <add key="ClearTextPassword" value="$(VSS_NUGET_ACCESSTOKEN)" />\
+            </BSWHoneyPot>\
+          </packageSourceCredentials>' NuGet.config
+
+          echo "NuGet.config with credentials created for Docker build"
+          cat NuGet.config
+
+    - task: Docker@2
+      displayName: 'Build and Push Docker Image'
+      inputs:
+        command: 'buildAndPush'
+        repository: '$(imageRepository)'
+        dockerfile: '$(dockerfilePath)'
+        buildContext: '$(dockerContext)'
+        containerRegistry: 'crcoreapieast2'
+        tags: |
+          $(IMAGE_TAG)
+          latest
+
+    - task: Bash@3
+      displayName: 'Display Image Information'
+      inputs:
+        targetType: 'inline'
+        script: |
+          echo "================================================================"
+          echo "Docker Image Built and Pushed Successfully!"
+          echo "================================================================"
+          echo "Registry: $(containerRegistry)"
+          echo "Repository: $(imageRepository)"
+          echo ""
+          echo "Image Tag: $(IMAGE_TAG)"
+          echo "  - Version: $(VERSION)"
+          echo "  - Commit SHA: $(SHORT_SHA)"
+          echo "  - Timestamp: $(TIMESTAMP)"
+          echo ""
+          echo "Full Image Name:"
+          echo "  $(containerRegistry)/$(imageRepository):$(IMAGE_TAG)"
+          echo "================================================================"
+
+- stage: ScanImage
+  displayName: 'Security Scan (Optional)'
+  dependsOn: Build
+  condition: succeeded()
+  jobs:
+  - job: SecurityScan
+    displayName: 'Run Security Scan'
+    steps:
+    - task: Bash@3
+      displayName: 'Placeholder for Security Scanning'
+      inputs:
+        targetType: 'inline'
+        script: |
+          echo "Add security scanning tools here (e.g., Trivy, Aqua, etc.)"
+          echo "Image: $(containerRegistry)/$(imageRepository):$(IMAGE_TAG)"
